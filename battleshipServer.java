@@ -6,6 +6,18 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
 
+/**
+ * Two-player Battleship server. Players connect over sockets and send one-line text commands.
+ *
+ * Messages:
+ * - Client -> Server: PLACE <coord> <H|V>, AUTO, RESET, FIRE <coord>, SURRENDER, REMATCH, QUIT
+ * - Server -> Client: ASSIGN:<id>, PHASE:<state>, TURN:<id|0>, NEXT_SHIP:<idx|-1>,
+ *                     OWN_BOARD:<100 chars>, OPP_BOARD:<100 chars>, MSG:<text>, SERVER_FULL:<text>
+ *
+ * Thread safety: both players run on separate threads, so every method that reads or changes
+ * game state locks on synchronized(clients). Using one shared lock keeps things simple and
+ * stops two players' actions from stepping on each other.
+ */
 public class battleshipServer {
     public static final int DEFAULT_PORT = 12345;
     public static final int MAX_CLIENTS = 2;
@@ -40,6 +52,7 @@ public class battleshipServer {
                 return;
             }
 
+            // Reuse Player 1's slot if Player 1 left while Player 2 stayed, so we don't end up with two Player 2s.
             int playerId = isPlayerIdTaken(1) ? 2 : 1;
             try {
                 handler = new ClientHandler(socket, playerId, this);
@@ -61,6 +74,7 @@ public class battleshipServer {
                 startPlacementPhase();
             }
         }
+        // Start listening for commands only after the welcome/setup messages above are sent.
         new Thread(handler, "Player-" + handler.playerId).start();
     }
 
@@ -74,6 +88,7 @@ public class battleshipServer {
         System.out.println("Starting ship placement.");
 
         broadcast("PHASE:PLACING");
+        // TURN:0 signals that neither player can fire yet.
         broadcast("TURN:0");
         broadcastBoards(false);
         for (ClientHandler c : clients) {
@@ -145,6 +160,7 @@ public class battleshipServer {
         String upper = input.toUpperCase();
         Board board = boards[player.playerId - 1];
 
+        // Reset is allowed even after placing all 5 ships so a player can redo their board while waiting.
         if (upper.equals("RESET")) {
             board.reset();
             System.out.println("Player " + player.playerId + " reset their board.");
@@ -198,6 +214,7 @@ public class battleshipServer {
     private void handleBattleCommand(ClientHandler player, String input) {
         int opponentId = otherPlayer(player.playerId);
 
+        // Check surrender before turn order so either player can forfeit at any time.
         if (input.equalsIgnoreCase("SURRENDER")) {
             endGame(opponentId, "Player " + player.playerId + " surrendered! Player " + opponentId + " wins!");
             return;
@@ -248,18 +265,28 @@ public class battleshipServer {
 
         String shooterMsg;
         String defenderMsg;
-        if (result == Board.ShotResult.MISS) {
-            shooterMsg = "Miss at " + coordStr + ". Waiting for Player " + opponentId + "...";
-            defenderMsg = "Player " + player.playerId + " missed at " + coordStr + ". Your turn!";
-        } else if (result == Board.ShotResult.HIT) {
-            shooterMsg = "Hit at " + coordStr + "! Waiting for Player " + opponentId + "...";
-            defenderMsg = "Player " + player.playerId + " hit your ship at " + coordStr + "! Your turn!";
-        } else {
+        if (null == result) {
             int remaining = opponentBoard.getRemainingShipCount();
             shooterMsg = "Sunk Player " + opponentId + "'s " + sunkName + " at " + coordStr
                     + "! (" + remaining + " enemy ships left) Waiting for Player " + opponentId + "...";
             defenderMsg = "Player " + player.playerId + " sunk your " + sunkName + " at " + coordStr
                     + "! Your turn!";
+        } else switch (result) {
+            case MISS -> {
+                shooterMsg = "Miss at " + coordStr + ". Waiting for Player " + opponentId + "...";
+                defenderMsg = "Player " + player.playerId + " missed at " + coordStr + ". Your turn!";
+            }
+            case HIT -> {
+                shooterMsg = "Hit at " + coordStr + "! Waiting for Player " + opponentId + "...";
+                defenderMsg = "Player " + player.playerId + " hit your ship at " + coordStr + "! Your turn!";
+            }
+            default -> {
+                int remaining = opponentBoard.getRemainingShipCount();
+                shooterMsg = "Sunk Player " + opponentId + "'s " + sunkName + " at " + coordStr
+                        + "! (" + remaining + " enemy ships left) Waiting for Player " + opponentId + "...";
+                defenderMsg = "Player " + player.playerId + " sunk your " + sunkName + " at " + coordStr
+                        + "! Your turn!";
+            }
         }
 
         for (ClientHandler c : clients) {
@@ -329,6 +356,7 @@ public class battleshipServer {
             if (clients.remove(client)) {
                 System.out.println("Player " + client.playerId + " disconnected ("
                         + clients.size() + "/" + MAX_CLIENTS + ").");
+                // Go back to WAITING instead of closing the server so a new player can join right away.
                 phase = "WAITING";
                 currentTurn = 1;
                 rematchReady[0] = false;
@@ -384,6 +412,7 @@ public class battleshipServer {
             this.out = new PrintWriter(socket.getOutputStream(), true);
         }
 
+        // Synchronized so two threads (like a broadcast and a direct message) don't mix their text together.
         synchronized void send(String msg) {
             out.println(msg);
         }
@@ -397,6 +426,7 @@ public class battleshipServer {
                     server.handleCommand(this, line);
                 }
             } catch (IOException ignored) {
+                // An IOException here usually just means the player closed their window. cleanup happens in finally.
             } finally {
                 server.removeClient(this);
                 closeQuietly(socket);
@@ -405,7 +435,18 @@ public class battleshipServer {
     }
 
     public static void main(String[] args) {
-        int port = (args.length > 0) ? Integer.parseInt(args[0]) : DEFAULT_PORT;
+        int port = DEFAULT_PORT;
+        if (args.length > 0) {
+            try {
+                port = Integer.parseInt(args[0]);
+                if (port < 1 || port > 65535) {
+                    throw new NumberFormatException("out of range");
+                }
+            } catch (NumberFormatException e) {
+                System.err.println("Invalid port: " + args[0] + ". Expected an integer between 1 and 65535.");
+                System.exit(1);
+            }
+        }
         new battleshipServer(port).start();
     }
 }

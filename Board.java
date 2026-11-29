@@ -1,6 +1,10 @@
 import java.util.ArrayList;
 import java.util.Random;
 
+/**
+ * Stores one player's 10x10 board and ships.
+ * Only the server keeps real Board objects so neither player can cheat or peek at the other's board.
+ */
 public class Board {
     public static final int SIZE = 10;
     public static final char WATER = '~';
@@ -8,6 +12,7 @@ public class Board {
     public static final char MISS = 'O';
 
     public static final String[] SHIP_NAMES = {"Carrier", "Battleship", "Cruiser", "Submarine", "Destroyer"};
+    // 'R' is used for Cruiser because 'C' is already taken by Carrier.
     public static final char[] SHIP_SYMBOLS = {'C', 'B', 'R', 'S', 'D'};
     public static final int[] SHIP_LENGTHS = {5, 4, 3, 3, 2};
 
@@ -68,6 +73,7 @@ public class Board {
         if (s.length() < 2 || s.length() > 3) return null;
         int row = s.charAt(0) - 'A';
         String colPart = s.substring(1);
+        // Reject leading zeros (like "A01" or "A0") so only standard coordinates (A1-J10) are accepted.
         if (colPart.charAt(0) == '0') return null;
         for (int i = 0; i < colPart.length(); i++) {
             if (!Character.isDigit(colPart.charAt(i))) return null;
@@ -115,6 +121,8 @@ public class Board {
             return "Invalid ship type.";
         }
         int len = SHIP_LENGTHS[typeIndex];
+        // Check every cell first before writing to the grid, so a bad placement
+        // never leaves part of a ship behind.
         for (int i = 0; i < len; i++) {
             int r = horizontal ? startRow : startRow + i;
             int c = horizontal ? startCol + i : startCol;
@@ -145,6 +153,8 @@ public class Board {
                     placed = true;
                 }
             }
+            // Previous placements can trap the board with no room left for a big ship;
+            // clearing and trying again avoids an infinite loop.
             if (!placed) reset();
         }
     }
@@ -164,6 +174,10 @@ public class Board {
         return ShotResult.MISS;
     }
 
+    /**
+     * Turns the 10x10 grid into a single 100-character line so it's easy to send over the network.
+     * When revealShips is false, unhit enemy ships are hidden as water so the other player can't see them.
+     */
     public String serialize(boolean revealShips) {
         StringBuilder sb = new StringBuilder(SIZE * SIZE);
         for (int r = 0; r < SIZE; r++) {
