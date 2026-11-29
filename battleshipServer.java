@@ -265,13 +265,7 @@ public class battleshipServer {
 
         String shooterMsg;
         String defenderMsg;
-        if (null == result) {
-            int remaining = opponentBoard.getRemainingShipCount();
-            shooterMsg = "Sunk Player " + opponentId + "'s " + sunkName + " at " + coordStr
-                    + "! (" + remaining + " enemy ships left) Waiting for Player " + opponentId + "...";
-            defenderMsg = "Player " + player.playerId + " sunk your " + sunkName + " at " + coordStr
-                    + "! Your turn!";
-        } else switch (result) {
+        switch (result) {
             case MISS -> {
                 shooterMsg = "Miss at " + coordStr + ". Waiting for Player " + opponentId + "...";
                 defenderMsg = "Player " + player.playerId + " missed at " + coordStr + ". Your turn!";
