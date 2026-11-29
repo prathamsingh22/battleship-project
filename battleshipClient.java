@@ -1,12 +1,3 @@
-import javax.swing.BorderFactory;
-import javax.swing.JButton;
-import javax.swing.JFrame;
-import javax.swing.JLabel;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -23,7 +14,21 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 
+/**
+ * Game window (Swing GUI) for one player.
+ * This class only draws the boards and sends button clicks to battleshipServer — the server
+ * handles all game rules and tells the client what to display.
+ */
 public class battleshipClient {
     public static final String DEFAULT_HOST = "localhost";
     public static final int DEFAULT_PORT = battleshipServer.DEFAULT_PORT;
@@ -73,13 +78,16 @@ public class battleshipClient {
     public void start() {
         SwingUtilities.invokeLater(() -> {
             try {
+                // On Mac, the default button style ignores background colors, which would hide our
+                // water/ship/hit colors. Java's cross-platform style makes the colors show up on every OS.
                 UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
             } catch (Exception ignored) {
             }
             buildGui();
-            Thread t = new Thread(this::connectAndListen, "Server-Listener");
-            t.setDaemon(true);
-            t.start();
+            Thread listenerThread = new Thread(this::connectAndListen, "Server-Listener");
+            // Mark as a daemon thread so closing the game window actually exits the program.
+            listenerThread.setDaemon(true);
+            listenerThread.start();
         });
     }
 
@@ -112,12 +120,14 @@ public class battleshipClient {
         surrenderButton.addActionListener(e -> {
             int choice = JOptionPane.showConfirmDialog(frame, "Are you sure you want to surrender?",
                     "Surrender", JOptionPane.YES_NO_OPTION);
+            // Check the phase again after the popup closes in case the game already ended while it was open.
             if (choice == JOptionPane.YES_OPTION && "PLAYING".equals(phase)) {
                 send("SURRENDER");
             }
         });
         playAgainButton.addActionListener(e -> {
             if ("GAME_OVER".equals(phase)) {
+                // Disable right away so clicking twice doesn't send two rematch requests.
                 playAgainButton.setEnabled(false);
                 send("REMATCH");
             }
@@ -166,57 +176,10 @@ public class battleshipClient {
                 btn.setBackground(WATER_COLOR);
                 btn.setFocusPainted(false);
 
-                final int row = r, col = c;
                 if (isOwn) {
-                    btn.addMouseListener(new MouseAdapter() {
-                        @Override
-                        public void mouseEntered(MouseEvent e) {
-                            hoverRow = row;
-                            hoverCol = col;
-                            refreshOwnBoardColors();
-                        }
-
-                        @Override
-                        public void mouseExited(MouseEvent e) {
-                            hoverRow = -1;
-                            hoverCol = -1;
-                            refreshOwnBoardColors();
-                        }
-
-                        @Override
-                        public void mousePressed(MouseEvent e) {
-                            if (!"PLACING".equals(phase) || nextShipIndex == -1) return;
-                            if (SwingUtilities.isRightMouseButton(e)) {
-                                toggleOrientation();
-                            } else if (SwingUtilities.isLeftMouseButton(e)) {
-                                send("PLACE " + Board.formatCoordinate(row, col) + " " + (horizontal ? "H" : "V"));
-                            }
-                        }
-                    });
+                    attachOwnCellListeners(btn, r, c);
                 } else {
-                    btn.addMouseListener(new MouseAdapter() {
-                        @Override
-                        public void mouseEntered(MouseEvent e) {
-                            oppHoverRow = row;
-                            oppHoverCol = col;
-                            refreshOppBoardColors();
-                        }
-
-                        @Override
-                        public void mouseExited(MouseEvent e) {
-                            oppHoverRow = -1;
-                            oppHoverCol = -1;
-                            refreshOppBoardColors();
-                        }
-
-                        @Override
-                        public void mousePressed(MouseEvent e) {
-                            if (!"PLAYING".equals(phase)) return;
-                            if (SwingUtilities.isLeftMouseButton(e)) {
-                                send("FIRE " + Board.formatCoordinate(row, col));
-                            }
-                        }
-                    });
+                    attachOpponentCellListeners(btn, r, c);
                 }
 
                 buttons[r][c] = btn;
@@ -226,6 +189,62 @@ public class battleshipClient {
 
         wrapper.add(grid, BorderLayout.CENTER);
         return wrapper;
+    }
+
+    // Use mousePressed instead of a normal click listener so right-click can rotate ships,
+    // and clicks still register even if the mouse moves slightly.
+    private void attachOwnCellListeners(JButton btn, int row, int col) {
+        btn.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                hoverRow = row;
+                hoverCol = col;
+                refreshOwnBoardColors();
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                hoverRow = -1;
+                hoverCol = -1;
+                refreshOwnBoardColors();
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (!"PLACING".equals(phase) || nextShipIndex == -1) return;
+                if (SwingUtilities.isRightMouseButton(e)) {
+                    toggleOrientation();
+                } else if (SwingUtilities.isLeftMouseButton(e)) {
+                    send("PLACE " + Board.formatCoordinate(row, col) + " " + (horizontal ? "H" : "V"));
+                }
+            }
+        });
+    }
+
+    private void attachOpponentCellListeners(JButton btn, int row, int col) {
+        btn.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                oppHoverRow = row;
+                oppHoverCol = col;
+                refreshOppBoardColors();
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                oppHoverRow = -1;
+                oppHoverCol = -1;
+                refreshOppBoardColors();
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (!"PLAYING".equals(phase)) return;
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    send("FIRE " + Board.formatCoordinate(row, col));
+                }
+            }
+        });
     }
 
     private void toggleOrientation() {
@@ -273,6 +292,8 @@ public class battleshipClient {
         renderGrid(ownButtons, ownCells);
 
         if ("PLACING".equals(phase) && nextShipIndex != -1 && hoverRow != -1) {
+            // Check every cell of the ship first so the whole preview turns green or red together.
+            // This is just visual so the server still checks if the placement is legal.
             int len = Board.SHIP_LENGTHS[nextShipIndex];
             boolean valid = true;
             for (int i = 0; i < len; i++) {
@@ -295,18 +316,24 @@ public class battleshipClient {
     }
 
     private static void styleCell(JButton btn, char cell) {
-        if (cell == Board.WATER) {
-            btn.setBackground(WATER_COLOR);
-            btn.setText("");
-        } else if (cell == Board.HIT) {
-            btn.setBackground(HIT_COLOR);
-            btn.setText("X");
-        } else if (cell == Board.MISS) {
-            btn.setBackground(MISS_COLOR);
-            btn.setText("O");
-        } else {
-            btn.setBackground(SHIP_COLOR);
-            btn.setText(String.valueOf(cell));
+        switch (cell) {
+            case Board.WATER -> {
+                btn.setBackground(WATER_COLOR);
+                btn.setText("");
+            }
+            case Board.HIT -> {
+                btn.setBackground(HIT_COLOR);
+                btn.setText("X");
+            }
+            case Board.MISS -> {
+                btn.setBackground(MISS_COLOR);
+                btn.setText("O");
+            }
+            default -> {
+                // Any other character is a ship letter (C, B, R, S, D).
+                btn.setBackground(SHIP_COLOR);
+                btn.setText(String.valueOf(cell));
+            }
         }
     }
 
@@ -315,6 +342,7 @@ public class battleshipClient {
         try {
             socket = new Socket(host, port);
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+            // Lock with disconnect() in case the user closes the window before the connection finishes.
             synchronized (this) {
                 if (closing) {
                     closeSocketQuietly();
@@ -329,9 +357,11 @@ public class battleshipClient {
                 if (line.startsWith("SERVER_FULL:")) {
                     serverFull = true;
                 }
+                // Run UI updates on Swing's main UI thread, since updating Swing from a background thread can cause glitches.
                 SwingUtilities.invokeLater(() -> handleServerMessage(msg));
                 if (serverFull) break;
             }
+            // Don't show a second "Disconnected" popup if we already showed "Server Full".
             if (!closing && !serverFull) {
                 SwingUtilities.invokeLater(() -> {
                     JOptionPane.showMessageDialog(frame, "Disconnected from server.");
@@ -356,41 +386,43 @@ public class battleshipClient {
         String type = msg.substring(0, sep);
         String payload = msg.substring(sep + 1);
 
-        switch (type) {
-            case "ASSIGN":
-                myPlayerId = Integer.parseInt(payload);
-                frame.setTitle("Battleship - Player " + myPlayerId);
-                break;
-            case "PHASE":
-                phase = payload;
-                updateControlsForPhase();
-                refreshOwnBoardColors();
-                refreshOppBoardColors();
-                break;
-            case "TURN":
-                currentTurn = Integer.parseInt(payload);
-                refreshOppBoardColors();
-                break;
-            case "NEXT_SHIP":
-                nextShipIndex = Integer.parseInt(payload);
-                updateControlsForPhase();
-                refreshOwnBoardColors();
-                break;
-            case "OWN_BOARD":
-                loadBoard(ownCells, payload);
-                refreshOwnBoardColors();
-                break;
-            case "OPP_BOARD":
-                loadBoard(oppCells, payload);
-                refreshOppBoardColors();
-                break;
-            case "MSG":
-                statusLabel.setText(payload);
-                break;
-            case "SERVER_FULL":
-                JOptionPane.showMessageDialog(frame, payload, "Server Full", JOptionPane.WARNING_MESSAGE);
-                frame.dispose();
-                break;
+        try {
+            switch (type) {
+                case "ASSIGN" -> {
+                    myPlayerId = Integer.parseInt(payload);
+                    frame.setTitle("Battleship - Player " + myPlayerId);
+                }
+                case "PHASE" -> {
+                    phase = payload;
+                    updateControlsForPhase();
+                    refreshOwnBoardColors();
+                    refreshOppBoardColors();
+                }
+                case "TURN" -> {
+                    currentTurn = Integer.parseInt(payload);
+                    refreshOppBoardColors();
+                }
+                case "NEXT_SHIP" -> {
+                    nextShipIndex = Integer.parseInt(payload);
+                    updateControlsForPhase();
+                    refreshOwnBoardColors();
+                }
+                case "OWN_BOARD" -> {
+                    loadBoard(ownCells, payload);
+                    refreshOwnBoardColors();
+                }
+                case "OPP_BOARD" -> {
+                    loadBoard(oppCells, payload);
+                    refreshOppBoardColors();
+                }
+                case "MSG" -> statusLabel.setText(payload);
+                case "SERVER_FULL" -> {
+                    JOptionPane.showMessageDialog(frame, payload, "Server Full", JOptionPane.WARNING_MESSAGE);
+                    frame.dispose();
+                }
+            }
+        } catch (NumberFormatException ignored) {
+            // Ignore bad numbers instead of crashing the UI.
         }
     }
 
@@ -401,6 +433,7 @@ public class battleshipClient {
     private synchronized void disconnect() {
         closing = true;
         if (out != null) {
+            // Tell the server we're leaving before closing the socket so it resets cleanly right away.
             out.println("QUIT");
             out = null;
         }
@@ -416,7 +449,18 @@ public class battleshipClient {
 
     public static void main(String[] args) {
         String host = (args.length >= 1) ? args[0] : DEFAULT_HOST;
-        int port = (args.length >= 2) ? Integer.parseInt(args[1]) : DEFAULT_PORT;
+        int port = DEFAULT_PORT;
+        if (args.length >= 2) {
+            try {
+                port = Integer.parseInt(args[1]);
+                if (port < 1 || port > 65535) {
+                    throw new NumberFormatException("out of range");
+                }
+            } catch (NumberFormatException e) {
+                System.err.println("Invalid port: " + args[1] + ". Expected an integer between 1 and 65535.");
+                System.exit(1);
+            }
+        }
         new battleshipClient(host, port).start();
     }
 }

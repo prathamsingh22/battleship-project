@@ -39,7 +39,7 @@ Make sure you have **Git** and **Java (JDK 17+)** installed.
    java battleshipClient
    ```
 
-Once both windows open, hover over **YOUR FLEET** and left-click to place each ship (green = valid, red = invalid). Right-click or click **Rotate** to switch between horizontal and vertical, or click **Auto-Place** to place your remaining ships randomly. Once both players finish placing their ships, battle starts with Player 1 going first—left-click cells on **OPPONENT'S WATERS** on your turn to fire (or click **Surrender** to forfeit). When the game ends, both boards are revealed.
+Once both windows open, hover over **YOUR FLEET** and left-click to place each ship (green = valid, red = invalid). Right-click or click **Rotate** to switch between horizontal and vertical, or click **Auto-Place** to place your remaining ships randomly. Once both players finish placing their ships, battle starts with Player 1 going first—left-click cells on **OPPONENT'S WATERS** on your turn to fire (or click **Surrender** to forfeit). When the game ends, both boards are revealed, and both players can click **Play Again** to start a rematch.
 
 ### Example Run
 When two players connect, place ships, and play a turn, the server terminal logs:
@@ -47,7 +47,7 @@ When two players connect, place ships, and play a turn, the server terminal logs
 Battleship Server starting on port 12345...
 Player 1 connected (1/2).
 Player 2 connected (2/2).
-Both players connected. Starting ship placement.
+Starting ship placement.
 Player 1 placed Carrier at A1 (H).
 Player 2 auto-placed ships.
 Player 1 auto-placed ships.
